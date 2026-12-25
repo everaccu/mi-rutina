@@ -126,6 +126,17 @@ const Logica = (() => {
     return { hechas, sigue: rutinas.find(r => r.items.length && !hechas.has(r.id))?.id ?? null };
   }
 
+  // Un mes para el calendario: cuántos espacios van antes del día 1 (la semana empieza en lunes)
+  // y, por cada día, los entrenamientos terminados. `mes` va de 0 a 11.
+  function calendario(entrenamientos, anio, mes) {
+    const dias = Array.from({ length: new Date(anio, mes + 1, 0).getDate() }, (_, i) => ({ dia: i + 1, hechos: [] }));
+    for (const e of [...entrenamientos].sort((a, b) => a.inicio - b.inicio)) {
+      const f = new Date(e.inicio);
+      if (e.fin && f.getFullYear() === anio && f.getMonth() === mes) dias[f.getDate() - 1].hechos.push(e);
+    }
+    return { huecos: (new Date(anio, mes, 1).getDay() + 6) % 7, dias };
+  }
+
   // Días sin respaldo, o null si todavía no toca avisar.
   function avisoRespaldo(entrenamientos, ultimoRespaldo, ahora = Date.now()) {
     const terminados = entrenamientos.filter(e => e.fin && (!ultimoRespaldo || e.fin > ultimoRespaldo));
@@ -329,7 +340,7 @@ const Logica = (() => {
 
   return {
     PASO, nuevoId, numero, aKg, convertir, mover, seriesHechas, ultimaVez, crearSerie, prepararEjercicio, propagarPeso,
-    faltaEnSerie, cerrarEntrenamiento, semana, avisoRespaldo, textoSerie, textoObjetivo,
+    faltaEnSerie, cerrarEntrenamiento, semana, calendario, avisoRespaldo, textoSerie, textoObjetivo,
     supera, maximoEstimado, mejorDe, sesiones, conHistorial, escala, moverFecha, textoReloj, numerarDias, crearRespaldo, leerRespaldo, crearCsv
   };
 })();

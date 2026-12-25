@@ -1,5 +1,5 @@
 // Pantallas de la app. Los cálculos están en logica.js y el guardado en datos.js.
-const VERSION_APP = '1.3';
+const VERSION_APP = '1.5';
 
 const $ = (sel, dentro = document) => dentro.querySelector(sel);
 const pantalla = $('#pantalla');
@@ -22,6 +22,11 @@ let sw = null;           // registro del archivo que permite usarla sin internet
 const ejercicio = id => estado.ejercicios.find(e => e.id === id);
 const rutina = id => estado.rutinas.find(r => r.id === id);
 const enCurso = () => estado.entrenamientos.find(e => !e.fin);
+// El entrenamiento terminado que pone la palomita a un día en la pantalla de inicio.
+const hechoEstaSemana = rutinaId => {
+  const inicio = Logica.semana(estado.rutinas, estado.entrenamientos).hechas.get(rutinaId);
+  return inicio == null ? null : estado.entrenamientos.find(e => e.fin && e.rutinaId === rutinaId && e.inicio === inicio);
+};
 
 // ---------- Guardado ----------
 
@@ -265,7 +270,9 @@ const cabe = (ej, s, campo, valor) => !s.hecha || !Logica.faltaEnSerie(ej.tipo, 
 const equivalencia = s => s.unidad === 'lb' && s.peso != null ? `≈ ${cantidad(Logica.aKg(s.peso, 'lb'))} kg` : '';
 
 function editorSerie(ej, s, i) {
-  const quitar = corrigiendo() ? ['borrarSerie', 'Borrar serie'] : ['desmarcar', 'Marcar como no hecha'];
+  const quitar = corrigiendo() ? ['borrarSerie', 'Borrar serie']
+    : s.hecha ? ['desmarcar', 'Marcar como no hecha']
+    : ej.series.length > 1 ? ['quitarSerie', 'Quitar serie'] : null;
   const medida = (campo, valor, nombre, modo, cabeza) => `<div class="medida"><div class="cabeza">${cabeza}</div>
     <input type="text" inputmode="${modo}" enterkeyhint="done" autocomplete="off" data-c="serie" data-campo="${campo}" value="${valor ?? ''}" placeholder="–" aria-label="${nombre}">
     <button data-a="ajustar" data-campo="${campo}" data-d="-1" aria-label="Menos ${nombre}">${ICONO.menos}</button>
@@ -275,7 +282,7 @@ function editorSerie(ej, s, i) {
   const detalle = [ej.tipo === 'peso' && ej.equipo === 'mancuerna' ? 'Peso de una mancuerna' : '', ej.porLado ? 'un lado a la vez' : ''].filter(Boolean).join(', ');
   return `<section class="bloque editor">
     <div class="fila"><h2 class="crece">Serie ${i + 1}</h2>
-      ${s.hecha ? `<button class="texto" data-a="${quitar[0]}">${quitar[1]}</button>` : ''}</div>
+      ${quitar ? `<button class="texto" data-a="${quitar[0]}">${quitar[1]}</button>` : ''}</div>
     <div class="columnas">${ej.tipo === 'peso' ? medida('peso', s.peso, 'peso', 'decimal', unidades) : ''}
       ${ej.tipo === 'tiempo' ? medida('segundos', s.segundos, 'segundos', 'numeric', 'segundos')
         : medida('reps', s.reps, 'repeticiones', 'numeric', 'repeticiones')}</div>
@@ -314,7 +321,6 @@ function verEntreno() {
       <button class="boton" data-a="agregarSerie">Agregar serie</button>`}
   <label>Nota<textarea data-c="nota" maxlength="300" placeholder="Opcional">${esc(ej.nota)}</textarea></label>
   <details><summary>Más opciones ${ICONO.abrir}</summary><div class="pila">
-    ${ej.series.length > 1 && !ej.saltado ? '<button class="boton" data-a="quitarSerie">Quitar la última serie</button>' : ''}
     <button class="boton" data-a="configurarDescanso">Descanso: ${textoDescanso(ejercicio(ej.ejercicioId)?.descanso)}</button>
     <button class="boton" data-a="cambiar">Cambiar por otro ejercicio</button>
     ${ej.saltado ? '' : '<button class="boton" data-a="saltar">Saltar este ejercicio</button>'}
@@ -428,6 +434,17 @@ const acciones = {
       avisar('Primero termina el entrenamiento que dejaste abierto');
       location.hash = '#/entreno';
       return;
+    }
+    const hecho = hechoEstaSemana(id);
+    if (hecho) {
+      const que = await ventana(`<div class="contenido"><h2>Ya hiciste ${esc(r.nombre)} esta semana</h2>
+        <p class="suave">Quedó guardado el ${fechaCorta(hecho.inicio)}. Si fue una prueba, ábrelo y bórralo.</p>
+        <button class="boton principal" data-v="ver">Ver lo que hice</button>
+        <button class="boton" data-v="repetir">Hacerlo otra vez</button>
+        <button class="boton" data-cancelar>Cancelar</button></div>`,
+      (d, cerrar) => d.querySelectorAll('[data-v]').forEach(b => { b.onclick = () => cerrar(b.dataset.v); }));
+      if (!que) return;
+      if (que === 'ver') { location.hash = `#/historial/${hecho.id}`; return; }
     }
     serieElegida = null;
     await guardar('entrenamientos', {
@@ -559,11 +576,12 @@ const acciones = {
     await guardar('entrenamientos', e);
     pintar();
   },
+  // Solo se ofrece en series sin hacer; una hecha primero se marca como no hecha.
   async quitarSerie() {
-    const { e, ej } = actual();
-    if (ej.series.at(-1).hecha && !await confirmar('¿Quitar la última serie?', 'Esa serie ya está registrada y se va a borrar.', 'Quitar serie', 'peligro')) return;
-    ej.series.pop();
+    const { e, ej, i } = serieActual();
+    ej.series.splice(i, 1);
     serieElegida = null;
+    if (!e.ejercicios.some(pendientes)) Cronometro.detener();
     await guardar('entrenamientos', e);
     pintar();
   },
@@ -615,6 +633,7 @@ const acciones = {
     if (!await confirmar('¿Descartar entrenamiento?', n ? `Se borran las series que completaste hoy (${n}). No se puede deshacer.` : 'No has completado ninguna serie, así que no hay nada que guardar.', 'Descartar', 'peligro')) return;
     Cronometro.detener();
     await borrar('entrenamientos', e.id);
+    if (hechoEstaSemana(e.rutinaId)) avisar(`Descartado. Queda guardado otro ${e.rutinaNombre} en Historial`);
     location.hash = '#/';
   },
 

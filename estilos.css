@@ -14,6 +14,8 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html { background: var(--fondo); -webkit-text-size-adjust: 100%; }
+/* iOS calcula corta la pantalla de una app instalada y el menú queda flotando: esto le da el alto completo. */
+@media (display-mode: standalone) { html { min-height: 100vh; } }
 body {
   margin: 0; color: var(--texto); background: var(--fondo);
   font: 17px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
@@ -85,6 +87,18 @@ h2 { font-size: 19px; line-height: 1.25; font-weight: 600; letter-spacing: -.01e
 .renglon svg.hecho { color: var(--hecho); }
 button.renglon:active, .renglon > button:active { opacity: .6; }
 .seccion { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); padding-top: 28px; border-top: 1px solid var(--linea); }
+
+/* Calendario del mes */
+.calendario { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); row-gap: 4px; }
+.calendario > .cabeza { padding-bottom: 6px; text-align: center; font-size: 13px; color: var(--suave); }
+.dia { min-height: 58px; display: grid; justify-items: center; align-content: start; gap: 3px; }
+.dia b { width: 38px; height: 38px; display: grid; place-items: center; border-radius: 50%; font-size: 17px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.dia small { max-width: 100%; padding: 0 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 1.2; color: var(--suave); }
+.dia.futuro { color: var(--apagado); }
+.dia.hoy b { box-shadow: inset 0 0 0 1.5px var(--suave); }
+.dia.entrenado b { background: var(--hecho); color: var(--fondo); font-weight: 700; }
+.dia.entrenado.hoy b { box-shadow: 0 0 0 2px var(--fondo), 0 0 0 3.5px var(--texto); }
+.dia.entrenado:active { opacity: .6; }
 
 /* Avance: una barra por día o por ejercicio */
 .barras { display: flex; gap: 6px; }
