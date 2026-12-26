@@ -49,6 +49,17 @@ const Logica = (() => {
     return mejor;
   }
 
+  // Sobrecarga progresiva: si la última vez llegaste al tope de la meta en todas las series, toca subir.
+  // `antes` es lo que devuelve ultimaVez.
+  function avisoSubir(tipo, objetivo, antes) {
+    if (!antes || antes.series.length < objetivo.series) return null;
+    const logrado = s => (tipo === 'tiempo' ? s.segundos : s.reps) >= objetivo.max;
+    if (!antes.series.every(logrado)) return null;
+    const tope = `Llegaste a ${objetivo.max}${tipo === 'tiempo' ? ' segundos' : ''} en todas las series: hoy puedes`;
+    if (tipo === 'peso') return `${tope} subir de peso`;
+    return `${tope} hacer más ${tipo === 'tiempo' ? 'tiempo' : 'repeticiones'}`;
+  }
+
   function crearSerie(tipo, unidad, minimo, base) {
     const s = {
       peso: tipo === 'peso' ? base?.peso ?? null : null,
@@ -339,7 +350,7 @@ const Logica = (() => {
   }
 
   return {
-    PASO, nuevoId, numero, aKg, convertir, mover, seriesHechas, ultimaVez, crearSerie, prepararEjercicio, propagarPeso,
+    PASO, nuevoId, numero, aKg, convertir, mover, seriesHechas, ultimaVez, avisoSubir, crearSerie, prepararEjercicio, propagarPeso,
     faltaEnSerie, cerrarEntrenamiento, semana, calendario, avisoRespaldo, textoSerie, textoObjetivo,
     supera, maximoEstimado, mejorDe, sesiones, conHistorial, escala, moverFecha, textoReloj, numerarDias, crearRespaldo, leerRespaldo, crearCsv
   };

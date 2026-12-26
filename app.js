@@ -1,5 +1,5 @@
 // Pantallas de la app. Los cálculos están en logica.js y el guardado en datos.js.
-const VERSION_APP = '1.5';
+const VERSION_APP = '1.6';
 
 const $ = (sel, dentro = document) => dentro.querySelector(sel);
 const pantalla = $('#pantalla');
@@ -300,6 +300,7 @@ function verEntreno() {
   const i = indiceSerie(ej);
   const antes = Logica.ultimaVez(estado.entrenamientos, ej.ejercicioId);
   const s = ej.series[i];
+  const subir = ej.saltado ? null : Logica.avisoSubir(ej.tipo, ej.objetivo, antes);
 
   let pie;
   if (!ej.saltado && s && !s.hecha) pie = ['completar', `Completar serie ${i + 1}`];
@@ -315,6 +316,7 @@ function verEntreno() {
   <div class="junto"><h1>${esc(ej.nombre)}</h1>
     <p>Meta ${Logica.textoObjetivo(ej.tipo, ej.objetivo)}${ej.porLado ? ' por lado' : ''}</p>
     <p class="suave">${antes ? `Última vez, ${fechaCorta(antes.inicio)}: ${textoSeries(ej.tipo, antes.series)}` : 'Primera vez que lo registras'}</p>
+    ${subir ? `<p><strong>${subir}</strong></p>` : ''}
     ${antes?.nota ? `<p class="suave">Nota anterior: ${esc(antes.nota)}</p>` : ''}</div>
   ${ej.saltado ? `<section class="bloque"><p>Saltaste este ejercicio.</p><button class="boton" data-a="saltar">Sí lo voy a hacer</button></section>`
     : `${listaSeries(ej, i)}
