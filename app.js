@@ -1,5 +1,5 @@
 // Pantallas de la app. Los cálculos están en logica.js y el guardado en datos.js.
-const VERSION_APP = '1.6';
+const VERSION_APP = '1.7';
 
 const $ = (sel, dentro = document) => dentro.querySelector(sel);
 const pantalla = $('#pantalla');

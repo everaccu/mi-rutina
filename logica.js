@@ -44,15 +44,16 @@ const Logica = (() => {
     for (const e of entrenamientos) {
       if (!e.fin || (mejor && e.inicio <= mejor.inicio)) continue;
       const ej = e.ejercicios.find(x => x.ejercicioId === ejercicioId && seriesHechas(x).length);
-      if (ej) mejor = { inicio: e.inicio, series: seriesHechas(ej), nota: ej.nota };
+      if (ej) mejor = { inicio: e.inicio, series: seriesHechas(ej), planeadas: ej.objetivo.series, nota: ej.nota };
     }
     return mejor;
   }
 
   // Sobrecarga progresiva: si la última vez llegaste al tope de la meta en todas las series, toca subir.
-  // `antes` es lo que devuelve ultimaVez.
+  // `antes` es lo que devuelve ultimaVez. Un ejercicio puede ir en dos días con distinto número de series:
+  // basta con haber cumplido las que tocaban aquella vez.
   function avisoSubir(tipo, objetivo, antes) {
-    if (!antes || antes.series.length < objetivo.series) return null;
+    if (!antes || antes.series.length < Math.min(objetivo.series, antes.planeadas ?? objetivo.series)) return null;
     const logrado = s => (tipo === 'tiempo' ? s.segundos : s.reps) >= objetivo.max;
     if (!antes.series.every(logrado)) return null;
     const tope = `Llegaste a ${objetivo.max}${tipo === 'tiempo' ? ' segundos' : ''} en todas las series: hoy puedes`;
