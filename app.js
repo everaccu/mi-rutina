@@ -1,5 +1,5 @@
 // Pantallas de la app. Los cálculos están en logica.js y el guardado en datos.js.
-const VERSION_APP = '1.7';
+const VERSION_APP = '1.8';
 
 const $ = (sel, dentro = document) => dentro.querySelector(sel);
 const pantalla = $('#pantalla');
@@ -432,10 +432,19 @@ const acciones = {
   async iniciar({ id }) {
     const r = rutina(id);
     if (!r.items.length) { location.hash = `#/rutina/${id}`; return; }
-    if (enCurso()) {
-      avisar('Primero termina el entrenamiento que dejaste abierto');
-      location.hash = '#/entreno';
-      return;
+    // Si quedó otro día abierto: sin series ni notas se cierra solo; con algo anotado, decide el usuario.
+    const abierto = enCurso();
+    if (abierto?.rutinaId === id) { location.hash = '#/entreno'; return; }
+    const series = abierto ? abierto.ejercicios.reduce((n, x) => n + Logica.seriesHechas(x).length, 0) : 0;
+    if (abierto && (series || abierto.ejercicios.some(x => x.nota.trim()))) {
+      const que = await ventana(`<div class="contenido"><h2>${esc(abierto.rutinaNombre)} sigue abierto</h2>
+        <p class="suave">${series ? `Llevas ${plural(series, 'serie hecha', 'series hechas')}. Si lo terminas, se guardan en tu historial.` : 'Tiene una nota, pero ninguna serie hecha. Si empiezas otro día, la nota se borra.'}</p>
+        <button class="boton principal" data-v="seguir">Seguir con ${esc(abierto.rutinaNombre)}</button>
+        <button class="boton" data-v="cerrar">${series ? 'Terminarlo y empezar' : 'Empezar'} ${esc(r.nombre)}</button>
+        <button class="boton" data-cancelar>Cancelar</button></div>`,
+      (d, cerrar) => d.querySelectorAll('[data-v]').forEach(b => { b.onclick = () => cerrar(b.dataset.v); }));
+      if (!que) return;
+      if (que === 'seguir') { location.hash = '#/entreno'; return; }
     }
     const hecho = hechoEstaSemana(id);
     if (hecho) {
@@ -449,6 +458,13 @@ const acciones = {
       if (que === 'ver') { location.hash = `#/historial/${hecho.id}`; return; }
     }
     serieElegida = null;
+    if (abierto) {
+      Cronometro.detener();
+      // Si no se pudo guardar, no se empieza otro encima.
+      const bien = series ? await guardar('entrenamientos', Logica.cerrarEntrenamiento(abierto)) : await borrar('entrenamientos', abierto.id);
+      if (!bien) return;
+      avisar(series ? `${abierto.rutinaNombre} quedó guardado` : `Se cerró ${abierto.rutinaNombre}, no tenía series hechas`);
+    }
     await guardar('entrenamientos', {
       id: Logica.nuevoId(), rutinaId: r.id, rutinaNombre: r.nombre, inicio: Date.now(), fin: null, actual: 0,
       ejercicios: r.items.map(it => Logica.prepararEjercicio(ejercicio(it.ejercicioId), it, estado.entrenamientos))
