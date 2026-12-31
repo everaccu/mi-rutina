@@ -1,9 +1,9 @@
 // Guarda los archivos de la app en el teléfono para que abra sin internet.
 // Al publicar cambios hay que subir este número (y VERSION_APP en app.js).
 // Esto solo guarda los archivos de la app: los entrenamientos viven aparte, en IndexedDB.
-const CACHE = 'mi-rutina-v9';
+const CACHE = 'mi-rutina-v10';
 const ARCHIVOS = [
-  './', 'index.html', 'estilos.css', 'catalogo.js', 'logica.js', 'datos.js', 'cronometro.js', 'historial.js', 'progreso.js', 'app.js',
+  './', 'index.html', 'estilos.css', 'catalogo.js', 'maquinas.js', 'logica.js', 'datos.js', 'cronometro.js', 'historial.js', 'progreso.js', 'app.js',
   'manifest.webmanifest',
   'iconos/icono-180.png', 'iconos/icono-192.png', 'iconos/icono-512.png'
 ];

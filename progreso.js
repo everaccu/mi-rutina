@@ -16,7 +16,7 @@ function verProgreso() {
     const s = Logica.sesiones(estado.entrenamientos, x.id, x.tipo);
     return `<a class="renglon" href="#/progreso/${esc(x.id)}"><span class="crece"><strong>${esc(nombreActual(x))}</strong>
       <span class="suave chico">${plural(s.length, 'entrenamiento', 'entrenamientos')}</span></span>
-      <b class="entero">${Logica.textoSerie(x.tipo, Logica.mejorDe(x.tipo, s.map(y => y.mejor)))}</b>${ICONO.entrar}</a>`;
+      <b class="entero">${Logica.textoSerie(x.tipo, { ...Logica.mejorDe(x.tipo, s.map(y => y.mejor)), nivel: null })}</b>${ICONO.entrar}</a>`;
   }).join('')}</div>`;
 }
 
@@ -38,8 +38,8 @@ function verProgresoDe(id) {
 
   return `<div class="junto"><button class="icono volver" data-a="atras" data-ir="#/progreso" aria-label="Volver">${ICONO.atras}</button>
     <h1>${esc(nombreActual(x))}</h1></div>
-  <section class="junto"><p class="suave">Mejor marca</p><p class="grande">${Logica.textoSerie(x.tipo, mejor)}</p>
-    <p class="suave">${fechaConAnio(cuando.fecha)}${equivalencia(mejor) ? `, ${equivalencia(mejor)}` : ''}</p></section>
+  <section class="junto"><p class="suave">Mejor marca</p><p class="grande">${Logica.textoSerie(x.tipo, { ...mejor, nivel: null })}</p>
+    <p class="suave">${fechaConAnio(cuando.fecha)}${mejor.nivel ? `, nivel ${mejor.nivel}` : ''}${equivalencia(mejor) ? `, ${equivalencia(mejor)}` : ''}</p></section>
   <section class="pila">
     ${x.tipo === 'peso' ? selector('Qué mostrar', 'medida', [['max', 'Peso máximo'], ['estimado', 'Máximo estimado']], medida) : `<h2>${titulo}</h2>`}
     ${largo ? selector('Periodo', 'periodo', [[90, '3 meses'], [365, '1 año'], [0, 'Todo']], vistaGrafica.dias) : ''}

@@ -1,5 +1,5 @@
 // Pantallas de la app. Los cálculos están en logica.js y el guardado en datos.js.
-const VERSION_APP = '1.8';
+const VERSION_APP = '1.9';
 
 const $ = (sel, dentro = document) => dentro.querySelector(sel);
 const pantalla = $('#pantalla');
@@ -64,6 +64,8 @@ function ponerAjuste(clave, valor) {
 async function cargar() {
   estado = await Datos.leerTodo();
   estado.rutinas.sort((a, b) => a.orden - b.orden);
+  const conNiveles = Logica.ponerMaquinas(estado.ejercicios, MAQUINAS);
+  if (conNiveles.length) await conAviso(Datos.guardar('ejercicios', ...conNiveles));
 }
 
 // ---------- Ventanas ----------
@@ -112,19 +114,36 @@ async function formularioEjercicio(e) {
         ['mancuerna', 'Mancuernas'], ['barra', 'Barra'], ['otro', 'Otro']], e.equipo)}</select></label>
       <label>Unidad<select name="unidad">${opciones([['kg', 'kg'], ['lb', 'lb']], e.unidad)}</select></label>
     </div>
+    <label data-niveles>Niveles de la máquina (opcional)
+      <textarea name="niveles" placeholder="El peso de cada nivel, en orden: 5 10 15 20" autocomplete="off">${esc(e.niveles?.join('  '))}</textarea>
+      <span data-lectura-niveles></span></label>
     <label class="casilla"><input type="checkbox" name="porLado" ${e.porLado ? 'checked' : ''}> Se hace un lado a la vez</label>
     <label>Descanso después de cada serie<select name="descanso">${opcionesDescanso(e.descanso ?? 90)}</select></label>
     <button class="boton principal">Guardar</button>
     <button type="button" class="boton" data-cancelar>Cancelar</button></form>`,
   (d, cerrar) => {
     const f = $('form', d);
-    const mostrar = () => { $('[data-peso]', d).hidden = f.tipo.value !== 'peso'; };
-    f.tipo.onchange = mostrar;
+    const conNiveles = () => f.tipo.value === 'peso' && f.equipo.value === 'otro';
+    const mostrar = () => {
+      $('[data-peso]', d).hidden = f.tipo.value !== 'peso';
+      $('[data-niveles]', d).hidden = !conNiveles();
+      let texto = 'Si la llenas, al entrenar eliges el nivel y el peso sale solo.';
+      try {
+        const n = Logica.leerNiveles(f.niveles.value);
+        if (n.length) texto = `${plural(n.length, 'nivel', 'niveles')}: el 1 es de ${n[0]} ${f.unidad.value}${n.length > 1 ? ` y el ${n.length}, de ${n.at(-1)} ${f.unidad.value}` : ''}.`;
+      } catch (error) { texto = error.message; }
+      $('[data-lectura-niveles]', d).textContent = texto;
+    };
+    f.oninput = f.onchange = mostrar;
     mostrar();
     f.onsubmit = ev => {
       ev.preventDefault();
       const nombre = f.nombre.value.trim();
-      if (nombre) cerrar({ nombre, tipo: f.tipo.value, equipo: f.equipo.value, unidad: f.unidad.value, porLado: f.porLado.checked, descanso: Number(f.descanso.value) });
+      let niveles = [];
+      if (conNiveles()) try { niveles = Logica.leerNiveles(f.niveles.value); } catch { f.niveles.focus(); return; }
+      // Sin niveles: null si los quitó, y nada si nunca tuvo, para que una versión nueva se los pueda poner.
+      const guardados = niveles.length ? { niveles } : e.niveles !== undefined ? { niveles: null } : {};
+      if (nombre) cerrar({ ...guardados, nombre, tipo: f.tipo.value, equipo: f.equipo.value, unidad: f.unidad.value, porLado: f.porLado.checked, descanso: Number(f.descanso.value) });
     };
   });
   if (!datos) return null;
@@ -267,7 +286,15 @@ function siguienteEjercicio(e) {
 // Una serie ya completada no puede quedarse sin peso o sin repeticiones.
 const cabe = (ej, s, campo, valor) => !s.hecha || !Logica.faltaEnSerie(ej.tipo, { ...s, [campo]: valor });
 
+// El ejercicio, si su máquina tiene niveles; y si esta serie se está anotando por nivel.
+const maquina = ej => { const x = ejercicio(ej.ejercicioId); return ej.tipo === 'peso' && Logica.tieneNiveles(x) ? x : null; };
+const anotaNivel = (ej, s) => s?.nivel != null && !!maquina(ej);
+
 const equivalencia = s => s.unidad === 'lb' && s.peso != null ? `≈ ${cantidad(Logica.aKg(s.peso, 'lb'))} kg` : '';
+
+// Lo que se lee debajo de los números: el peso del nivel, o las libras en kilos.
+const lecturaPeso = (ej, s) => !anotaNivel(ej, s) ? equivalencia(s)
+  : s.nivel ? `Nivel ${s.nivel} = ${s.peso} ${s.unidad} ${equivalencia(s)}` : 'Elige el nivel y aquí sale el peso';
 
 function editorSerie(ej, s, i) {
   const quitar = corrigiendo() ? ['borrarSerie', 'Borrar serie']
@@ -277,16 +304,19 @@ function editorSerie(ej, s, i) {
     <input type="text" inputmode="${modo}" enterkeyhint="done" autocomplete="off" data-c="serie" data-campo="${campo}" value="${valor ?? ''}" placeholder="–" aria-label="${nombre}">
     <button data-a="ajustar" data-campo="${campo}" data-d="-1" aria-label="Menos ${nombre}">${ICONO.menos}</button>
     <button data-a="ajustar" data-campo="${campo}" data-d="1" aria-label="Más ${nombre}">${ICONO.mas}</button></div>`;
-  const unidades = `<div class="unidades" role="group" aria-label="Unidad">${['kg', 'lb'].map(u =>
-    `<button data-a="unidad" data-u="${u}" aria-pressed="${s.unidad === u}">${u}</button>`).join('')}</div>`;
+  const porNivel = anotaNivel(ej, s);
+  const modos = [...(maquina(ej) ? [['nivel', 'Nivel']] : []), ['kg', 'kg'], ['lb', 'lb']];
+  const unidades = `<div class="unidades ${modos.length > 2 ? 'tres' : ''}" role="group" aria-label="Cómo anotas el peso">${modos.map(([u, t]) =>
+    `<button data-a="unidad" data-u="${u}" aria-pressed="${(porNivel ? 'nivel' : s.unidad) === u}">${t}</button>`).join('')}</div>`;
   const detalle = [ej.tipo === 'peso' && ej.equipo === 'mancuerna' ? 'Peso de una mancuerna' : '', ej.porLado ? 'un lado a la vez' : ''].filter(Boolean).join(', ');
   return `<section class="bloque editor">
     <div class="fila"><h2 class="crece">Serie ${i + 1}</h2>
       ${quitar ? `<button class="texto" data-a="${quitar[0]}">${quitar[1]}</button>` : ''}</div>
-    <div class="columnas">${ej.tipo === 'peso' ? medida('peso', s.peso, 'peso', 'decimal', unidades) : ''}
+    <div class="columnas">${ej.tipo !== 'peso' ? '' : porNivel ? medida('nivel', s.nivel || null, 'nivel', 'numeric', unidades)
+      : medida('peso', s.peso, 'peso', 'decimal', unidades)}
       ${ej.tipo === 'tiempo' ? medida('segundos', s.segundos, 'segundos', 'numeric', 'segundos')
         : medida('reps', s.reps, 'repeticiones', 'numeric', 'repeticiones')}</div>
-    ${detalle || ej.tipo === 'peso' ? `<p class="suave chico">${detalle} <span class="entero" data-equivale>${equivalencia(s)}</span></p>` : ''}
+    ${detalle || ej.tipo === 'peso' ? `<p class="suave chico">${detalle} <span class="entero ${porNivel ? 'peso-nivel' : ''}" data-equivale>${lecturaPeso(ej, s)}</span></p>` : ''}
   </section>`;
 }
 
@@ -298,8 +328,8 @@ function verEntreno() {
   if (!e) { location.hash = '#/'; return ''; }
   const ej = e.ejercicios[e.actual];
   const i = indiceSerie(ej);
-  const antes = Logica.ultimaVez(estado.entrenamientos, ej.ejercicioId);
   const s = ej.series[i];
+  const antes = Logica.ultimaVez(estado.entrenamientos, ej.ejercicioId, maquina(ej) ? anotaNivel(ej, s ?? ej.series.at(-1)) : null);
   const subir = ej.saltado ? null : Logica.avisoSubir(ej.tipo, ej.objetivo, antes);
 
   let pie;
@@ -537,23 +567,33 @@ const acciones = {
   soltarSerie() { serieElegida = null; pintar(); },
   ajustar({ campo, d }) {
     const { e, ej, s } = serieActual();
+    if (campo === 'nivel') {
+      const x = maquina(ej);
+      Logica.ponerNivel(s, x, Math.min(x.niveles.length, Math.max(1, s.nivel + Number(d))));
+      $('[data-c=serie][data-campo=nivel]').value = s.nivel;
+      $('[data-equivale]').textContent = lecturaPeso(ej, s);
+      guardar('entrenamientos', e);
+      return;
+    }
     const valor = Logica.mover(s[campo], Number(d), campo === 'peso' ? Logica.PASO[s.unidad] : Logica.PASO[campo]);
     if (!cabe(ej, s, campo, valor)) return;
     s[campo] = valor;
+    if (campo === 'peso') s.nivel = null;
     $(`[data-c=serie][data-campo=${campo}]`).value = s[campo];
-    if (campo === 'peso') $('[data-equivale]').textContent = equivalencia(s);
+    if (campo === 'peso') $('[data-equivale]').textContent = lecturaPeso(ej, s);
     guardar('entrenamientos', e);
   },
   async unidad({ u }) {
-    const { e, s } = serieActual();
-    if (s.unidad === u) return;
-    // Si te arrepientes y regresas a la unidad de antes, vuelve el número exacto.
+    const { e, ej, s } = serieActual();
+    if ((anotaNivel(ej, s) ? 'nivel' : s.unidad) === u) return;
+    // Si te arrepientes y regresas a como estaba, vuelve el número exacto.
     const regreso = s.antesDeCambiar;
-    const vuelve = regreso?.unidad === u && regreso.resultado === s.peso;
-    const nuevo = vuelve ? regreso.peso : Logica.convertir(s.peso, s.unidad, u);
-    s.antesDeCambiar = { peso: s.peso, unidad: s.unidad, resultado: nuevo };
-    s.peso = nuevo;
-    s.unidad = u;
+    const vuelve = regreso?.resultado === s.peso && (regreso.nivel != null ? 'nivel' : regreso.unidad) === u;
+    const antes = { peso: s.peso, unidad: s.unidad, nivel: s.nivel ?? null };
+    if (vuelve) Object.assign(s, { peso: regreso.peso, unidad: regreso.unidad, nivel: regreso.nivel ?? null });
+    else if (u === 'nivel') Logica.ponerNivel(s, maquina(ej), Logica.nivelCercano(maquina(ej), s.peso, s.unidad));
+    else Object.assign(s, { peso: Logica.convertir(s.peso, s.unidad, u), unidad: u, nivel: null });
+    s.antesDeCambiar = { ...antes, resultado: s.peso };
     await guardar('entrenamientos', e);
     pintar();
   },
@@ -695,9 +735,17 @@ const campos = {
     const { campo } = el.dataset;
     const n = Logica.numero(el.value);
     const valor = n == null || campo === 'peso' ? n : Math.round(n);
-    if (!cabe(ej, s, campo, valor)) return;
-    s[campo] = valor;
-    if (campo === 'peso') $('[data-equivale]').textContent = equivalencia(s);
+    if (campo === 'nivel') {
+      const x = maquina(ej);
+      if (valor > x.niveles.length) { avisar(`Esta máquina llega al nivel ${x.niveles.length}`); return; }
+      if (!valor && s.hecha) return;
+      Logica.ponerNivel(s, x, valor ?? 0);
+    } else {
+      if (!cabe(ej, s, campo, valor)) return;
+      s[campo] = valor;
+      if (campo === 'peso') s.nivel = null;
+    }
+    if (campo !== 'reps' && ej.tipo === 'peso') $('[data-equivale]').textContent = lecturaPeso(ej, s);
     guardar('entrenamientos', e);
   },
   fecha(el) {
@@ -734,7 +782,7 @@ const alSalir = {
   },
   serie(el) {
     const { s } = serieActual();
-    if (s) el.value = s[el.dataset.campo] ?? '';
+    if (s) el.value = (el.dataset.campo === 'nivel' ? s.nivel || null : s[el.dataset.campo]) ?? '';
   }
 };
 

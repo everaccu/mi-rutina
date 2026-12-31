@@ -39,14 +39,57 @@ const Logica = (() => {
   const seriesHechas = ej => ej.series.filter(s => s.hecha);
 
   // Lo más reciente que se hizo de un ejercicio, sin importar en qué día de la rutina.
-  function ultimaVez(entrenamientos, ejercicioId) {
+  // `porNivel` separa la máquina de siempre (true) de la que se usó anotando el peso (false):
+  // sus pesos no se comparan bien entre sí. Si no hay nada de ese modo, vale lo más reciente.
+  function ultimaVez(entrenamientos, ejercicioId, porNivel = null) {
+    const cuentan = x => seriesHechas(x).filter(s => porNivel == null || s.nivel > 0 === porNivel);
     let mejor = null;
     for (const e of entrenamientos) {
       if (!e.fin || (mejor && e.inicio <= mejor.inicio)) continue;
-      const ej = e.ejercicios.find(x => x.ejercicioId === ejercicioId && seriesHechas(x).length);
-      if (ej) mejor = { inicio: e.inicio, series: seriesHechas(ej), planeadas: ej.objetivo.series, nota: ej.nota };
+      const ej = e.ejercicios.find(x => x.ejercicioId === ejercicioId && cuentan(x).length);
+      if (ej) mejor = { inicio: e.inicio, series: cuentan(ej), planeadas: ej.objetivo.series, nota: ej.nota };
     }
-    return mejor;
+    return mejor || porNivel == null ? mejor : ultimaVez(entrenamientos, ejercicioId);
+  }
+
+  // ---------- Máquinas por nivel ----------
+  // El ejercicio guarda `niveles`: el peso de cada nivel en orden, en la unidad del ejercicio.
+  // La serie guarda `nivel` además de su peso. null = se anotó el peso; 0 = por nivel, sin elegir todavía.
+
+  const tieneNiveles = ejercicio => ejercicio?.tipo === 'peso' && ejercicio.niveles?.length > 0;
+
+  function ponerNivel(s, ejercicio, nivel) {
+    s.nivel = nivel;
+    s.peso = ejercicio.niveles[nivel - 1] ?? null;
+    s.unidad = ejercicio.unidad;
+  }
+
+  // El nivel cuyo peso se parece más. 0 si no hay peso.
+  function nivelCercano(ejercicio, peso, unidad) {
+    if (peso == null) return 0;
+    const lejos = ejercicio.niveles.map(p => Math.abs(aKg(p, ejercicio.unidad) - aKg(peso, unidad)));
+    return lejos.indexOf(Math.min(...lejos)) + 1;
+  }
+
+  // "5 10 12,5" o "5, 10, 12.5" → [5, 10, 12.5]. Lanza un error con lo que no se entiende.
+  function leerNiveles(texto) {
+    return texto.split(/[\s;]+/).map(t => t.replace(/,$/, '')).filter(Boolean).map(t => {
+      const n = numero(t);
+      if (n == null) throw new Error(`No entendí «${t}». Separa los pesos con espacios.`);
+      return n;
+    });
+  }
+
+  // Pone los niveles de las máquinas conocidas a los ejercicios que nunca los han tenido.
+  // Devuelve los que cambió. `null` significa que el usuario los quitó: se respeta.
+  function ponerMaquinas(ejercicios, maquinas) {
+    return ejercicios.filter(e => {
+      const m = Object.hasOwn(maquinas, e.nombre) ? maquinas[e.nombre] : null;
+      if (!m || e.niveles !== undefined || e.tipo !== 'peso') return false;
+      e.niveles = [...m.niveles];
+      e.unidad = m.unidad;
+      return true;
+    });
   }
 
   // Sobrecarga progresiva: si la última vez llegaste al tope de la meta en todas las series, toca subir.
@@ -57,30 +100,44 @@ const Logica = (() => {
     const logrado = s => (tipo === 'tiempo' ? s.segundos : s.reps) >= objetivo.max;
     if (!antes.series.every(logrado)) return null;
     const tope = `Llegaste a ${objetivo.max}${tipo === 'tiempo' ? ' segundos' : ''} en todas las series: hoy puedes`;
-    if (tipo === 'peso') return `${tope} subir de peso`;
+    if (tipo === 'peso') return `${tope} subir de ${antes.series.every(s => s.nivel > 0) ? 'nivel' : 'peso'}`;
     return `${tope} hacer más ${tipo === 'tiempo' ? 'tiempo' : 'repeticiones'}`;
   }
+
+  const pesoDe = s => ({ peso: s.peso, unidad: s.unidad, nivel: s.nivel ?? null });
+  const mismoPeso = (a, b) => a.peso === b.peso && a.unidad === b.unidad && (a.nivel ?? null) === (b.nivel ?? null);
 
   function crearSerie(tipo, unidad, minimo, base) {
     const s = {
       peso: tipo === 'peso' ? base?.peso ?? null : null,
       unidad: (tipo === 'peso' && base?.unidad) || unidad,
+      nivel: tipo === 'peso' ? base?.nivel ?? null : null,
       reps: tipo === 'tiempo' ? null : base?.reps ?? minimo,
       segundos: tipo === 'tiempo' ? base?.segundos ?? minimo : null,
       hecha: false,
       fecha: null
     };
-    s.previo = { peso: s.peso, unidad: s.unidad };
+    s.previo = pesoDe(s);
     return s;
   }
 
   // Ejercicio listo para registrarse, prellenado con lo de la última vez.
   // Se guarda copia del nombre y del objetivo: editar la rutina no cambia el historial.
   function prepararEjercicio(ejercicio, objetivo, entrenamientos) {
-    const antes = ultimaVez(entrenamientos, ejercicio.id);
+    const porNivel = tieneNiveles(ejercicio);
+    const antes = ultimaVez(entrenamientos, ejercicio.id, porNivel || null);
     const series = [];
     for (let i = 0; i < objetivo.series; i++) {
-      series.push(crearSerie(ejercicio.tipo, ejercicio.unidad, objetivo.min, antes?.series[i] ?? antes?.series.at(-1)));
+      const base = antes?.series[i] ?? antes?.series.at(-1);
+      const s = crearSerie(ejercicio.tipo, ejercicio.unidad, objetivo.min, base);
+      s.nivel = null;
+      if (porNivel) {
+        // Lo anotado en peso solo sirve si es justo el de un nivel; si no, se elige en el gimnasio.
+        const igual = ejercicio.niveles.findIndex(p => p === base?.peso && base.unidad === ejercicio.unidad) + 1;
+        ponerNivel(s, ejercicio, base?.nivel > 0 && base.nivel <= ejercicio.niveles.length ? base.nivel : igual);
+      }
+      s.previo = pesoDe(s);
+      series.push(s);
     }
     return {
       id: nuevoId(), ejercicioId: ejercicio.id, nombre: ejercicio.nombre, tipo: ejercicio.tipo,
@@ -94,20 +151,15 @@ const Logica = (() => {
   function propagarPeso(series, i) {
     const s = series[i];
     const antes = s.previo;
-    if (!antes || (s.peso === antes.peso && s.unidad === antes.unidad)) return;
+    if (!antes || mismoPeso(s, antes)) return;
     for (const otra of series.slice(i + 1)) {
-      const intacta = otra.peso === antes.peso && otra.unidad === antes.unidad;
-      if (!otra.hecha && intacta) {
-        otra.peso = s.peso;
-        otra.unidad = s.unidad;
-        otra.previo = { peso: s.peso, unidad: s.unidad };
-      }
+      if (!otra.hecha && mismoPeso(otra, antes)) Object.assign(otra, pesoDe(s), { previo: pesoDe(s) });
     }
-    s.previo = { peso: s.peso, unidad: s.unidad };
+    s.previo = pesoDe(s);
   }
 
   function faltaEnSerie(tipo, s) {
-    if (tipo === 'peso' && s.peso == null) return 'Escribe el peso (0 si fue sin peso)';
+    if (tipo === 'peso' && s.peso == null) return s.nivel === 0 ? 'Elige el nivel' : 'Escribe el peso (0 si fue sin peso)';
     if (tipo === 'tiempo') return s.segundos > 0 ? null : 'Escribe los segundos';
     return s.reps > 0 ? null : 'Escribe las repeticiones';
   }
@@ -161,7 +213,8 @@ const Logica = (() => {
   function textoSerie(tipo, s) {
     if (tipo === 'tiempo') return `${s.segundos ?? '–'} s`;
     if (tipo === 'corporal') return `${s.reps ?? '–'} reps`;
-    return `${s.peso ?? '–'} ${s.unidad} × ${s.reps ?? '–'}`;
+    if (s.nivel === 0) return `Nivel – × ${s.reps ?? '–'}`;
+    return `${s.nivel ? `Nivel ${s.nivel} · ` : ''}${s.peso ?? '–'} ${s.unidad} × ${s.reps ?? '–'}`;
   }
 
   function textoObjetivo(tipo, o) {
@@ -290,7 +343,8 @@ const Logica = (() => {
 
     const ejercicios = lista(r.ejercicios, 'ejercicios').map(e => ({
       id: conId(e), nombre: txt(e.nombre, 'Sin nombre'), tipo: uno(e.tipo, TIPOS), equipo: uno(e.equipo, EQUIPOS),
-      porLado: e.porLado === true, unidad: uno(e.unidad, UNIDADES), descanso: num(e.descanso, 90)
+      porLado: e.porLado === true, unidad: uno(e.unidad, UNIDADES), descanso: num(e.descanso, 90),
+      ...(e.niveles === undefined ? {} : { niveles: Array.isArray(e.niveles) && e.niveles.length && e.niveles.every(n => num(n) != null) ? e.niveles : null })
     }));
     const conocidos = new Set(ejercicios.map(e => e.id));
     const rutinas = lista(r.rutinas, 'rutinas').map((x, i) => ({
@@ -311,10 +365,10 @@ const Logica = (() => {
           nota: txt(x.nota), saltado: x.saltado === true,
           series: lista(x.series, 'series').map(s => {
             const serie = {
-              peso: num(s?.peso), unidad: uno(s?.unidad, UNIDADES), reps: num(s?.reps), segundos: num(s?.segundos),
+              peso: num(s?.peso), unidad: uno(s?.unidad, UNIDADES), nivel: num(s?.nivel), reps: num(s?.reps), segundos: num(s?.segundos),
               hecha: s?.hecha === true, fecha: num(s?.fecha, s?.hecha === true ? e.inicio : null)
             };
-            serie.previo = { peso: serie.peso, unidad: serie.unidad };
+            serie.previo = pesoDe(serie);
             return serie;
           })
         }))
@@ -334,7 +388,7 @@ const Logica = (() => {
 
   function crearCsv(entrenamientos) {
     const dos = n => String(n).padStart(2, '0');
-    const filas = [['Fecha', 'Hora', 'Día', 'Ejercicio', 'Serie', 'Peso', 'Unidad', 'Peso en kg', 'Repeticiones', 'Segundos', 'Por lado', 'Nota']];
+    const filas = [['Fecha', 'Hora', 'Día', 'Ejercicio', 'Serie', 'Peso', 'Unidad', 'Peso en kg', 'Repeticiones', 'Segundos', 'Por lado', 'Nota', 'Nivel']];
     for (const e of entrenamientos.filter(x => x.fin).sort((a, b) => a.inicio - b.inicio)) {
       const d = new Date(e.inicio);
       const fecha = `${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())}`;
@@ -342,7 +396,7 @@ const Logica = (() => {
       for (const ej of e.ejercicios) {
         seriesHechas(ej).forEach((s, i) => filas.push([
           fecha, hora, e.rutinaNombre, ej.nombre, i + 1, s.peso, s.peso == null ? '' : s.unidad, aKg(s.peso, s.unidad),
-          s.reps, s.segundos, ej.porLado ? 'Sí' : 'No', ej.nota
+          s.reps, s.segundos, ej.porLado ? 'Sí' : 'No', ej.nota, s.nivel || ''
         ]));
       }
     }
@@ -351,7 +405,7 @@ const Logica = (() => {
   }
 
   return {
-    PASO, nuevoId, numero, aKg, convertir, mover, seriesHechas, ultimaVez, avisoSubir, crearSerie, prepararEjercicio, propagarPeso,
+    PASO, nuevoId, numero, aKg, convertir, mover, seriesHechas, ultimaVez, tieneNiveles, ponerNivel, nivelCercano, leerNiveles, ponerMaquinas, avisoSubir, crearSerie, prepararEjercicio, propagarPeso,
     faltaEnSerie, cerrarEntrenamiento, semana, calendario, avisoRespaldo, textoSerie, textoObjetivo,
     supera, maximoEstimado, mejorDe, sesiones, conHistorial, escala, moverFecha, textoReloj, numerarDias, crearRespaldo, leerRespaldo, crearCsv
   };
